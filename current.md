@@ -30,6 +30,161 @@ Sumber: `results_system/analysis_n50/*`, `notebooks/figures/results_system_n50/*
 
 **Status terhadap proposal:** RM1–RM3 bisa dijawab (jawabannya sebagian besar "tidak berbeda signifikan; α dominan; FairFedCS tidak konsisten optimal"). Tujuan 1–2 tercapai, Tujuan 3 tercapai dalam bentuk panduan bersyarat. Bagian proposal yang perlu direvisi: lihat jawaban chat 2026-10-09 (Batasan, Tabel 1, metrik, metodologi Oort/FairFedCS, definisi fairness, sitasi).
 
+# Prompt analisis hasil (versi terbaru, 2026-10-21 — sudah disesuaikan dengan RM3 baru)
+
+**Perubahan RM3.** RM3 lama: *"Pada kondisi label skew seperti apa (nilai α berapa) fairness-aware selection menjadi strategi yang lebih optimal…, dan apakah threshold tersebut konsisten antara MNIST dan CIFAR-10?"* RM3 baru:
+
+> **RM3:** Apakah pola akurasi global dan fairness per-klien pada strategi seleksi klien (fairness-aware, performance-based, dan random) bersifat konsisten lintas dataset MNIST dan CIFAR-10 sepanjang rentang label skew (α)?
+
+Konsekuensi metodologis: RM3 sekarang menguji **konsistensi pola**, bukan mencari strategi optimal. Pareto frontier tidak lagi menjadi uji utama RM3 (cukup pendukung). Uji utamanya adalah interaksi **dataset** pada ANOVA tiga arah (strategi × α × dataset), yang dibantu analisis kesamaan peringkat antar dataset. Bagian lain yang masih memakai RM3 lama perlu disesuaikan: `skripsi.md`, Bab 2 (Tabel 2.6 dan Langkah 4), serta bagian "Metrik final…" di bawah.
+
+**Uji kelayakan (2026-10-21, dijalankan pada 90 hasil asli; belum masuk pipeline otomatis):**
+- ANOVA tiga arah dengan z-score per dataset berjalan tanpa error. A1: strategi × dataset p = 0,505; strategi × α × dataset p = 0,799. B1: strategi × dataset p = 0,530; strategi × α × dataset p = 0,968. Tidak ada bukti bahwa pola strategi berbeda antar dataset.
+- Kesamaan peringkat 9 sel (strategi × α) MNIST vs CIFAR-10: A1 Kendall τ = 0,72 (p = 0,006); B1 τ = 0,83 (p = 0,001). Nilai tinggi ini terutama didorong pola α yang sama.
+- Urutan strategi per α identik di kedua dataset untuk **B3 dan B4q (3/3 α)**, A_auc (2/3), B1 (1/3), dan A1 (0/3). Karena selisih A1 antarstrategi tidak signifikan, urutan A1 yang berbeda kemungkinan besar noise.
+
+```markdown
+Saya sudah menyelesaikan eksperimen skripsi saya: perbandingan strategi seleksi klien (Random, Oort, FairFedCS) pada FedAvg di bawah label skew. Saya akan mempresentasikan hasilnya, tetapi belum menguasai statistik secara mendalam. Bantu saya menyusun analisis dan interpretasi yang **sesuai dengan metode penelitian yang sudah saya tetapkan** dan bisa saya pahami.
+
+## Rumusan masalah (versi final — gunakan ini, abaikan versi lama di dokumen lain)
+- **RM1:** Bagaimana pengaruh tiga strategi seleksi klien (random, performance-based, fairness-aware) terhadap akurasi global dan fairness antarklien pada berbagai tingkat label skew?
+- **RM2:** Sejauh mana tingkat keparahan label skew memengaruhi trade-off antara akurasi global dan per-client fairness untuk masing-masing strategi, dan apakah pengaruh tersebut signifikan secara statistik?
+- **RM3:** Apakah pola akurasi global dan fairness per-klien pada strategi seleksi klien (fairness-aware, performance-based, dan random) bersifat konsisten lintas dataset MNIST dan CIFAR-10 sepanjang rentang label skew (α)?
+
+Catatan: `skripsi.md` dan sebagian `Bab 2 - Draft Hasil - Fayzul Haq.md` masih memuat RM3 versi lama ("threshold α di mana fairness-aware optimal"). **Jangan gunakan RM3 versi lama.** Laporkan bagian dokumen yang perlu disesuaikan.
+
+## Sumber kebenaran (baca dulu, jangan buat definisi sendiri)
+1. `Bab 2 - Draft Hasil - Fayzul Haq.md`: metode resmi (metrik, rumus, teknik analisis, batasan), dengan pengecualian RM3 di atas. Jika menurutmu ada metode yang keliru, laporkan sebagai saran terpisah. Jangan diam-diam menggantinya.
+2. `current.md`: bagian "Metrik final, validitas, cara analisis & kesimpulan" dan "Glosarium simbol statistik".
+3. `skripsi.md`: proposal, untuk Tujuan dan Batasan.
+4. `docs/penjelasan_figure_n50.md`: analisis sebelumnya. Gunakan sebagai pembanding, lalu **verifikasi ulang** angkanya; jangan disalin begitu saja.
+
+## Data
+- Hasil per eksperimen: `results_system/*_n50/` (`final_metrics.json`, `metrics_per_round.json`, `participation_log.json`, `device_profiles.json`, `config.json`).
+- Hasil analisis: `results_system/analysis_n50/` (summary_table, anova_results, pareto_data, pareto_data_robust, fairness_threshold_summary).
+- Figure dan CSV notebook: `notebooks/figures/results_system_n50/` (termasuk anova_*.csv, kruskal_wallis.csv, summary_sim_time.csv, summary_jfi.csv, spearman_participation_quality.csv).
+- Notebook: `notebooks/analysis.ipynb`. Kode analisis: `experiments/analyze_results.py`, `src/metrics/evaluator.py`. Fungsi `load_all_results()` di `experiments/analyze_results.py` sudah memuat semua metrik termasuk A_auc, B1_lastK, dan B4q.
+- Partisi data: `data/partitions/*/alpha*_seed*_n50/partition_info.json`.
+
+## Setting (verifikasi dari `config.json`; jika berbeda, laporkan)
+N = 50 klien, m = 5 per ronde, T = 100 ronde, E = 3 local epoch, 2 dataset (MNIST, CIFAR-10), α Dirichlet ∈ {0,1; 0,5; 1,0}, 5 seed (42, 123, 456, 789, 1024), heterogenitas perangkat disimulasikan. Total 90 eksperimen = 45 per dataset, n = 5 per sel (strategi × α × dataset).
+
+## Metrik (daftar terkunci, jangan menambah metrik baru)
+| Kode | Peran | Boleh di-ANOVA? |
+|---|---|---|
+| A1 akurasi global | Utama | Ya |
+| A_auc rata-rata akurasi 100 ronde | Pendukung | Ya |
+| A2 ronde ke target | Deskriptif | **Tidak** (kosong pada run yang gagal) |
+| T waktu simulasi ke target | Utama (efisiensi) | **Tidak** → Mann–Whitney per sel |
+| Total waktu simulasi | Pendukung | Ya |
+| B1 simpangan baku akurasi antarklien (data latih lokal, ronde terakhir) | Utama | Ya |
+| B2 Gini akurasi | Konfirmasi B1 (korelasi ≈ 0,99) | Ya, laporkan sebagai konfirmasi |
+| B1_lastK (rata-rata 5 ronde terakhir) | Uji ketahanan B1 | Ya |
+| B3 simpangan baku partisipasi | Utama | Ya |
+| B4q JFI berbobot kualitas (Shi dkk., 2023, Pers. 15) | Utama | Ya |
+| JFI tanpa bobot | **Jangan dilaporkan terpisah** (transformasi B3) | — |
+
+Untuk RM3, "akurasi global" = A1 (pendukung: A_auc) dan "fairness per-klien" = B1 (pendukung: B2, B1_lastK). B3 dan B4q boleh disertakan sebagai pembanding karena merupakan fairness partisipasi, tetapi pisahkan kesimpulannya dari fairness per-klien.
+
+## Langkah 1 — Inventarisasi
+- Daftar semua figure dengan urutannya, kelompokkan yang saling terkait, dan petakan setiap kelompok ke RM1, RM2, atau RM3.
+- Cek bahwa setiap sel (dataset × strategi × α) memiliki tepat 5 seed. Jika ada yang kurang, laporkan sebelum lanjut.
+
+## Langkah 2 — Penjelasan per figure atau kelompok
+Untuk setiap figure/kelompok:
+1. Apa yang ditampilkan (sumbu, legenda, setting).
+2. Apa yang terbaca, dengan **angka spesifik** dari data, bukan perkiraan visual.
+3. Interpretasi: kaitkan dengan mekanisme strategi (rumus di Bab 2) dan label skew.
+4. Hubungan dengan figure lain.
+5. Satu sampai dua kalimat kunci untuk slide.
+
+## Langkah 3 — Analisis statistik (ikuti urutan ini)
+
+**3.1 Deskriptif.** Rata-rata ± simpangan baku, plus 95% CI berbasis distribusi t dengan df = 4 (t₀,₉₇₅ = 2,776), untuk setiap sel. Sebutkan bahwa CI dengan n = 5 lebar.
+
+**3.2 Two-way ANOVA per dataset (RM1, RM2)** dengan faktor strategi dan α, untuk metrik yang boleh di-ANOVA.
+- Laporkan ketiga efek: strategi, α, dan strategi × α.
+- Format: F(df1, df2) = …, p = …, η²p = …. Derajat bebas yang benar adalah **F(2, 36)** untuk strategi dan α, serta **F(4, 36)** untuk interaksi. Jika df berbeda, berarti ada data hilang, dan itu harus dilaporkan.
+- Gunakan **η²p (partial eta squared)**, bukan η². Interpretasi: 0,01 kecil, 0,06 sedang, 0,14 besar (Cohen, 1988).
+- **Jika interaksi signifikan**, efek utama strategi tidak boleh ditafsirkan sendirian. Lanjutkan dengan analisis per α (3.4).
+
+**3.3 Uji asumsi.**
+- Shapiro–Wilk pada **residual ANOVA** (bukan data mentah per kelompok).
+- Levene untuk homogenitas varians antar kelompok.
+- Jika asumsi dilanggar, kesimpulan ANOVA **wajib** dikonfirmasi dengan uji non-parametrik pada 3.4. Laporkan apakah kesimpulannya sama.
+
+**3.4 Uji per sel dan post-hoc (non-parametrik).**
+- Kruskal–Wallis untuk efek strategi pada setiap (dataset, α): H(2) = …, p = ….
+- Bila signifikan, lakukan uji pasangan **Mann–Whitney U** (Random vs Oort, Random vs FairFedCS, Oort vs FairFedCS) dengan **koreksi Holm** untuk 3 pasangan. Laporkan p mentah dan p terkoreksi.
+- Untuk T (waktu ke target): gunakan Mann–Whitney per sel. Sel tempat target tidak tercapai (CIFAR-10 α = 0,1) dilaporkan sebagai "tidak tercapai", bukan diuji.
+- Catat: dengan n = 5 per kelompok, p dua sisi terkecil yang mungkin pada Mann–Whitney adalah 0,0079.
+
+**3.5 Ketahanan.** Bandingkan kesimpulan B1 (ronde terakhir) dengan B1_lastK (5 ronde terakhir). Jika kesimpulannya berbeda, nyatakan temuan B1 sebagai "belum kokoh".
+
+**3.6 Uji konsistensi lintas dataset (RM3) — inti RM3.** RM3 menanyakan apakah **pola** strategi × α sama antara MNIST dan CIFAR-10, bukan apakah nilai absolutnya sama. Lakukan tiga analisis berikut untuk A1 dan B1 (utama), serta A_auc, B1_lastK, B3, dan B4q (pendukung):
+
+(a) **ANOVA tiga arah** (strategi × α × dataset) pada data gabungan 90 run, setelah metrik di-**z-score per dataset** (dikurangi rata-rata dataset, dibagi simpangan bakunya).
+- Alasan z-score: skala A1 MNIST (±99%) dan CIFAR-10 (±52–73%) sangat berbeda. Tanpa standardisasi, efek dataset akan mendominasi dan interaksi dataset akan mencerminkan perbedaan skala, bukan perbedaan pola.
+- Akibat z-score, efek utama dataset otomatis 0 (F = 0, p = 1). Itu bukan temuan; jangan ditafsirkan.
+- **Yang menjawab RM3 adalah interaksi dengan dataset:**
+  - **strategi × dataset**: apakah efek strategi berbeda antar dataset;
+  - **strategi × α × dataset**: apakah pola strategi sepanjang α berbeda antar dataset;
+  - α × dataset: apakah pengaruh label skew berbeda antar dataset (pendukung).
+- Derajat bebas yang benar: F(2, 72) untuk strategi × dataset dan α × dataset, F(4, 72) untuk strategi × α × dataset. Laporkan F, p, dan η²p.
+- Interpretasi: interaksi dataset **tidak signifikan** berarti tidak ada bukti bahwa polanya berbeda antar dataset. **Ini bukan bukti bahwa polanya identik**, terutama dengan n = 5. Gunakan juga η²p: interaksi yang kecil (η²p < 0,06) mendukung konsistensi secara praktis.
+- Lakukan pemeriksaan ketahanan: ulangi ANOVA tiga arah dengan transformasi peringkat (*rank*) per dataset alih-alih z-score. Laporkan apakah kesimpulannya sama.
+
+(b) **Kesamaan urutan strategi per α.** Untuk setiap α, bandingkan urutan ketiga strategi (berdasarkan rata-rata) di MNIST dan CIFAR-10, lalu laporkan berapa dari 3 nilai α yang urutannya sama. Hubungkan dengan hasil 3.4: urutan yang berbeda pada metrik yang selisih antarstrateginya tidak signifikan kemungkinan besar noise, bukan inkonsistensi nyata.
+
+(c) **Korelasi peringkat** Kendall τ antara 9 rata-rata sel (strategi × α) MNIST dan 9 sel CIFAR-10. Laporkan τ dan p. Beri catatan bahwa τ dapat tinggi hanya karena pola α yang kuat dan sama; karena itu bandingkan juga dengan (b), yang hanya melihat urutan strategi dalam setiap α.
+
+(d) **Pareto frontier (pendukung, bukan uji utama RM3).** Gunakan `results_system/analysis_n50/fairness_threshold_summary*.csv` dan `pareto_data*.csv` untuk melaporkan apakah strategi Pareto-optimal (A1 vs B2, B1, B3) pada setiap α sama antara MNIST dan CIFAR-10. Beri catatan bila selisih antarstrategi lebih kecil dari simpangan baku antar-seed.
+
+**Jawaban RM3** dirumuskan per metrik, misalnya: "pola X konsisten / tidak konsisten / tidak dapat disimpulkan", dengan menyebut bukti dari (a), (b), dan (c). Bedakan konsistensi **pengaruh α** dari konsistensi **pengaruh strategi**.
+
+**3.7 Tabel ringkas** berisi semua uji di atas. Untuk setiap hasil, tulis satu kalimat makna praktis yang bisa dibawakan saat presentasi, bukan hanya "signifikan" atau "tidak signifikan". Bedakan "tidak signifikan" (tidak ada bukti perbedaan) dari "tidak ada perbedaan".
+
+**Reproduktibilitas.** Untuk setiap uji yang belum ada di notebook (ANOVA tiga arah, uji peringkat, Kendall τ, Mann–Whitney + Holm, CI), **tuliskan skrip/perintah yang kamu jalankan** dan simpan hasilnya sebagai CSV di `notebooks/figures/results_system_n50/`, agar dapat direproduksi.
+
+**Daya uji dan banyak uji.** n = 5 per sel memberi daya uji rendah untuk efek kecil, terutama untuk interaksi. Karena banyak metrik dan sel diuji, hasil dengan p di sekitar 0,05 dibaca sebagai indikasi, bukan bukti kuat.
+
+## Langkah 4 — Glosarium
+Definisikan istilah teknis dalam bahasa Indonesia sederhana, **mengambil definisi dan rumus dari Bab 2**, bukan membuat sendiri. Untuk setiap metrik, sebutkan juga letak kodenya (file dan fungsi). Istilah minimal: FedAvg, ronde, client selection, non-IID, label skew, Dirichlet α, quantity skew, ketiga strategi, semua metrik di atas, ANOVA dua arah dan tiga arah, efek utama, interaksi, η²p, p-value, CI, z-score, Kruskal–Wallis, Mann–Whitney, koreksi Holm, Kendall τ, Pareto frontier. Jika definisi di kode dan Bab 2 tidak cocok, **tandai dan tanyakan kepada saya**.
+
+## Langkah 5 — Anomali
+1. Tandai hasil yang tidak sesuai harapan di bagian khusus "Anomali".
+2. Analisis penyebabnya dari kode dan data. **Penyimpangan yang sudah diketahui** (lihat Bab 2, Subbab 2.5) harus diperiksa lebih dulu sebagai penjelasan:
+   - waktu adalah simulasi (asumsi log-normal) dan tidak mencakup biaya server;
+   - B1/B2 diukur pada data latih lokal;
+   - batas partisipasi Oort (10×) tidak aktif;
+   - inisialisasi reputasi FairFedCS a = b = 1 (paper: 0);
+   - tidak ada label noise, sehingga skenario unggulan FairFedCS tidak diuji;
+   - partisi Dirichlet juga menghasilkan quantity skew;
+   - efek plafon MNIST (A1 98–99%), yang dapat membuat pola MNIST tampak "tidak konsisten" dengan CIFAR-10 karena selisihnya hanya noise.
+3. Bedakan penyebab yang **terbukti** dari kode/data dan **hipotesis** yang perlu diuji.
+4. Sarankan cara verifikasi singkat untuk setiap hipotesis.
+
+## Langkah 6 — Format output
+Tulis ke `docs/ANALISIS_HASIL.md` (jangan menimpa file docs lain). Struktur:
+1. Ringkasan eksperimen dan 5–7 temuan utama
+2. Glosarium
+3. Analisis per figure/kelompok
+4. Analisis statistik (tabel ringkas + narasi)
+5. **Jawaban RM1, RM2, RM3** (masing-masing menyebut metrik dan uji yang mendukungnya)
+6. Anomali dan kemungkinan penyebab
+7. Keterbatasan penelitian
+8. Kesimpulan dan kalimat kunci untuk slide
+9. Saran perbaikan metode dan daftar dokumen yang perlu disesuaikan dengan RM3 baru (terpisah dari analisis utama)
+
+Gunakan bahasa Indonesia yang jelas, paragraf dan tabel, dan jelaskan istilah saat pertama kali muncul.
+
+## Aturan penting
+- Jangan mengarang angka. Semua angka harus berasal dari file hasil, output notebook, atau perhitungan ulang yang kamu jalankan; sebutkan sumbernya.
+- Jangan menambah metrik, uji, atau definisi di luar yang ditetapkan, kecuali sebagai saran terpisah.
+- Jika data tidak cukup untuk menjawab sesuatu, katakan dengan jelas.
+- Sebelum menulis, tampilkan dulu daftar figure, pemetaannya ke RM, dan rencana strukturnya. Lanjutkan setelah saya setujui.
+```
+
 # Metrik final, validitas, cara analisis & kesimpulan (review 2026-10-13)
 
 Dasar: 90 eksperimen di `results_system/` (N=50, m=5, 100 round, heterogenitas perangkat, seed 42/123/456/789/1024), `results_system/analysis_n50/`, dan `notebooks/figures/results_system_n50/`. Semua klaim di bawah sudah dicek ulang dari data.
@@ -93,7 +248,7 @@ Perubahan dari proposal (perlu direvisi di Batasan Penelitian poin 5): proposal 
 |---|---|---|---|---|
 | **RM1** | Pengaruh strategi terhadap akurasi & fairness | A1, A_auc, B1, B3, B4q, T | Two-way ANOVA (efek strategi) + η²p; Kruskal–Wallis per sel; Mann–Whitney untuk T | Fig 03, 04, 07, 08, 13, 14, 16; `anova_*.csv`, `kruskal_wallis.csv` |
 | **RM2** | Pengaruh label skew terhadap trade-off & signifikansinya | A1, B1/B2, B3 vs α; korelasi A1–B1 | Two-way ANOVA (efek α + interaksi) + η²p; Spearman A1–B1 | Fig 01, 02, 03, 07, 10, 11 |
-| **RM3** | Threshold α di mana FairFedCS optimal, konsistensi MNIST vs CIFAR | A1 vs B2 (utama), A1 vs B1, A1 vs B3 | Pareto frontier per (dataset, α), versi snapshot & robust | Fig 15; `fairness_threshold_summary*.csv` |
+| **RM3** *(versi lama — sudah diganti, lihat bagian "Prompt analisis hasil" di atas)* | Threshold α di mana FairFedCS optimal, konsistensi MNIST vs CIFAR | A1 vs B2 (utama), A1 vs B1, A1 vs B3 | Pareto frontier per (dataset, α), versi snapshot & robust | Fig 15; `fairness_threshold_summary*.csv` |
 
 ## C. Kesimpulan sejauh ini
 
@@ -110,7 +265,7 @@ Perubahan dari proposal (perlu direvisi di Batasan Penelitian poin 5): proposal 
 3. **Trade-off yang nyata hanya antara akurasi dan fairness partisipasi**, dan hanya pada CIFAR α=0,1 (ketiga strategi di Pareto frontier A1 vs B3).
 4. Pengaruh α terhadap B3 kecil dibanding pengaruh strategi, kecuali pada Oort (B3 memburuk tajam di α=0,1).
 
-**RM3 — Threshold FairFedCS**
+**RM3 — Threshold FairFedCS** *(menjawab RM3 versi lama; RM3 sudah diganti menjadi pertanyaan konsistensi lintas dataset — lihat bagian "Prompt analisis hasil" di atas)*
 1. **Tidak ditemukan threshold α yang konsisten.** Pada Pareto A1 vs B2: FairFedCS optimal di MNIST α=0,1 dan α=1,0, **tidak pernah** di CIFAR (kecuali α=1,0 versi robust).
 2. Dominasi di MNIST berada dalam rentang noise (selisih akurasi ±0,05 poin < std antar-seed), jadi tidak bermakna kuat.
 3. Panduan praktis yang didukung data (Tujuan 3, dalam bentuk bersyarat):
