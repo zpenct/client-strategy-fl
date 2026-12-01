@@ -1,9 +1,11 @@
 # Konteks Proyek Skripsi — Seleksi Klien pada FedAvg di Bawah Label Skew
 
-> **Fungsi dokumen:** pengingat lengkap kondisi proyek per **2026-10-23**: definisi, rencana, rumus, alur, hal teknis, keputusan desain, dan hasil eksperimen. Baca ini dulu sebelum melanjutkan pekerjaan.
+> **Fungsi dokumen:** pengingat lengkap kondisi proyek per **2026-10-23** (status pekerjaan diperbarui 2026-12-01): definisi, rencana, rumus, alur, hal teknis, keputusan desain, dan hasil eksperimen. Baca ini dulu sebelum melanjutkan pekerjaan.
 >
 > **Dokumen terkait:**
 > - `docs/ANALISIS_HASIL.md`: analisis statistik lengkap, sumber angka hasil
+> - `bab/`: naskah skripsi terbaru (`Bab 1 - Reviced.md`, `Bab 2 - Reviced.md`, `Bab 3 - Draft.md`, `Bab 4 - Draft.md`, `referensi.md`, `pertanyaan_sidang.md`)
+> - `docs/perhitungan.md`: penelusuran perhitungan dari hasil mentah ke angka yang dilaporkan
 > - `Bab 2 - Draft Hasil - Fayzul Haq.md`: metode penelitian resmi, dengan letak kode dan referensi untuk setiap rumus
 > - `docs/power_point.md`: panduan slide
 > - `current.md`: log perubahan (*refactor log*) dan prompt analisis
@@ -514,9 +516,11 @@ Kesimpulan umum: tingkat label skew menentukan akurasi dan fairness per-klien ja
 | 5 | Inisialisasi reputasi | aᵢ = bᵢ = 0 | **aᵢ = bᵢ = 1** (`fairness_strategy.py:111–112`) | Reputasi berubah lebih lambat (0,60 vs 0,67 setelah 1 kontribusi positif) |
 | 6 | Label noise | Ada (skenario utama paper) | **Tidak ada** | Skenario unggulan FairFedCS tidak diuji |
 | 7 | Waktu | Trace perangkat nyata | Simulasi log-normal | Hasil bersyarat asumsi |
+| 8 | Data evaluasi Shapley | [belum dicek di PDF paper] | **Data uji terpusat yang sama dengan A1** (`run_single.make_shapley_eval_fn`) | Kebocoran data uji ke keputusan seleksi FairFedCS; tidak mengubah kesimpulan karena FairFedCS tidak unggul di A1 |
 
 Batasan lain:
-- B1/B2 diukur di **data latih lokal** dan snapshot ronde terakhir.
+- B1/B2 diukur di **data latih lokal** dan snapshot ronde terakhir → mengukur kecocokan, bukan generalisasi; cenderung optimis.
+- Split latih/uji = split standar dataset (MNIST 60.000/10.000, CIFAR-10 50.000/10.000). Seluruh data latih dipartisi ke klien, **tanpa data validasi**, dan data uji tetap terpusat di server.
 - Partisi Dirichlet juga menimbulkan *quantity skew*.
 - n = 5 per sel; asumsi ANOVA sebagian dilanggar.
 - Koreksi Holm hanya di dalam sel.
@@ -554,14 +558,21 @@ Batasan lain:
 - [x] Analisis lengkap (`docs/ANALISIS_HASIL.md`)
 - [x] Bab 2 dengan bukti kode dan referensi, sudah sesuai RM3 baru
 - [x] Panduan slide (`docs/power_point.md`)
+- [x] Bab II versi naskah formal (`bab/BAB_II_Metode_Penelitian.md`, 2026-10-27): tanpa kotak bukti, struktur 2.1–2.4 mengikuti alur sistem (data, eksperimen, metrik, analisis); revisi 2026-11-01: 9 persamaan (hanya yang spesifik penelitian), 4 tabel, 2 gambar; tabel software, CNN, dan validasi dipindah ke `bab/LAMPIRAN_Bab_II.md`. Batasan dipindah ke Bab I (`bab/BAB_I_Batasan_Penelitian.md`, pengganti bagian VI `skripsi.md`), termasuk kebocoran Shapley dan B1 di data latih
+
+- [x] Naskah terbaru di `bab/` (2026-11-16 s.d. 2026-12-01): Bab 1 dan Bab 2 revisi, Bab 3 (hasil dan pembahasan, disusun bertahap dari partisi → data mentah → deskriptif → uji statistik), Bab 4 (kesimpulan dan saran), referensi 39 entri, dan daftar pertanyaan sidang
+- [x] Commit hasil 90 eksperimen, analisis, dokumen, dan naskah (2026-12-01)
 
 ### Belum
 
-- [ ] **Commit** `experiments/analysis_extra.py`, `docs/ANALISIS_HASIL.md`, `docs/power_point.md`, `docs/current-context.md`, Bab 2, dan `current.md`
 - [ ] Ganti **RM3 dan Tujuan 3 di `skripsi.md`** (baris ±103 dan ±119)
 - [ ] Perbarui dokumen yang masih memakai RM3 lama: `docs/penjelasan_figure_n50.md` (bagian 16) dan `current.md` (bagian "Metrik final…" B dan C)
-- [ ] Bab 2: isi lokasi, waktu, dan spesifikasi komputer lab; cek ulang detail bibliografi yang ditulis dari ingatan
+- [ ] Bab II (`bab/BAB_II_Metode_Penelitian.md`): isi semua [ISI: ...] (lokasi, waktu, komputer lab, rujukan metodologi, nomor subbab landasan teori, dasar target akurasi, nomor lampiran) dan cek semua [PERLU VERIFIKASI]
+- [ ] Perbarui diagram draw.io Gambar 2.1 (daftar koreksi ada di catatan revisi Bab II); ganti label sumbu Gambar 2.2 ke bahasa Indonesia
+- [ ] Susun lampiran pemetaan rumus → kode dari kotak Bukti di `Bab 2 - Draft Hasil - Fayzul Haq.md`
 - [ ] Putuskan sikap terhadap inisialisasi reputasi FairFedCS: cukup jadi batasan, atau perbaiki dan jalankan ulang 30 run FairFedCS
-- [ ] Tulis Bab 3 (hasil) berdasarkan `docs/ANALISIS_HASIL.md`
+- [ ] Sisipkan gambar ke Bab 2–3 (penanda `[GAMBAR x.y]`) dan isi sisa penanda `[ISI]`, termasuk dasar target akurasi
+- [ ] Verifikasi entri Kendall (1938) di `bab/referensi.md` (status B)
+- [ ] Rapikan atau hapus berkas Bab lama (`bab/BAB_I_Pendahuluan.md`, `bab/BAB_II_Metode_Penelitian.md`, `bab/Bab_II_Metode Peneltian.md`)
 - [ ] (Opsional) Ganti Fig. 12 dengan *dot plot* ± CI; tambah uji Mann–Whitney/Holm dan ANOVA tiga arah ke notebook
 - [ ] (Opsional, perlu re-run) aktifkan batas partisipasi Oort; skenario *label noise*; ukur akurasi per-klien di data uji lokal

@@ -403,7 +403,8 @@ Jawaban dibedakan menurut jenis pola.
 ## 7. Keterbatasan Penelitian
 
 1. **Waktu adalah simulasi** dengan asumsi distribusi log-normal kecepatan perangkat, dan tidak mencakup biaya komputasi server. Dalam waktu nyata, FairFedCS paling berat karena 32 evaluasi Shapley per ronde.
-2. **B1 dan B2 diukur pada data latih lokal**, bukan data uji lokal, dan pada snapshot ronde terakhir.
+2. **B1 dan B2 diukur pada data latih lokal**, bukan data uji lokal, dan pada snapshot ronde terakhir. Artinya B1 mengukur kecocokan model global terhadap data tiap klien, bukan generalisasi, dan nilainya cenderung optimis.
+2b. **Shapley Value FairFedCS dihitung pada data uji yang sama dengan evaluasi A1.** Keputusan seleksi FairFedCS jadi memanfaatkan informasi data uji (*test-set leakage*). Karena FairFedCS tidak unggul pada A1 (strategi tidak signifikan: MNIST p = 0,419; CIFAR-10 p = 0,820), kebocoran ini tidak mengubah kesimpulan, tetapi wajib dicantumkan.
 3. **Batas partisipasi Oort tidak aktif**, dan **inisialisasi reputasi FairFedCS berbeda dari paper**.
 4. **Tidak ada label noise**, sehingga skenario unggulan FairFedCS tidak diuji.
 5. **Partisi Dirichlet menghasilkan quantity skew** bersamaan dengan label skew.

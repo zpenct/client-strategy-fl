@@ -685,3 +685,102 @@ User sudah menjalankan full batch 54 eksperimen baru (hasil di `results/`). Dimi
 Dari pipeline smoke test (1 round, 1 local epoch, MNIST alpha=0.5): random=67s, performance=93s, **fairness=228s**. Selisih ~135-160s untuk fairness berasal dari 32 evaluasi subset Shapley per round (≈4-5s/eval). Untuk eksperimen penuh (20 round), overhead Shapley diestimasi **+45-55 menit per eksperimen FairFedCS** di atas baseline. Dengan 18 eksperimen FairFedCS (9 MNIST + 9 CIFAR-10) dari total 54, full batch 54 eksperimen kemungkinan makan waktu **jauh lebih lama dari estimasi lama di README (~15-20 jam)** — kemungkinan 20+ jam tergantung hardware. Belum dijalankan full batch — itu keputusan terpisah yang diserahkan ke user.
 
 
+
+# Catatan 2026-10-27: Bab II formal dan dua batasan baru
+
+- Naskah Bab II versi formal ada di `bab/BAB_II_Metode_Penelitian.md`, dengan struktur 2.1–2.7 dan tanpa kotak bukti. Batasan Penelitian ada di Bab I: `bab/BAB_I_Batasan_Penelitian.md`, pengganti bagian VI `skripsi.md` yang masih menulis 10 klien dan 5 metrik. Draf berkotak bukti (`Bab 2 - Draft Hasil - Fayzul Haq.md`) disimpan sebagai bahan lampiran.
+- Split data = split standar torchvision (MNIST 60k/10k, CIFAR-10 50k/10k). Semua data latih dipartisi ke klien tanpa data validasi, dan data uji tetap terpusat di server.
+- Batasan baru:
+  - (a) Shapley FairFedCS dievaluasi di data uji yang sama dengan A1, sehingga ada test-set leakage ke keputusan seleksi. Kesimpulan tidak berubah karena FairFedCS tidak unggul di A1.
+  - (b) B1/B2 dihitung di data latih lokal, jadi yang diukur adalah kecocokan model, bukan generalisasi.
+
+- **2026-11-02**: `docs/perhitungan.md` dibuat — jejak perhitungan manual semua metrik (A1, A_auc, A2, T, T_total, B1, B1_lastK, B2, B3, B4q) dari file mentah run `random_cifar10_a1.0_s42_n50`, agregasi 5 seed (73,14 ± 0,75), serta uji statistik (Kruskal–Wallis, Mann–Whitney+Holm, ANOVA dua arah dengan SS manual, Spearman, z-score/Kendall RM3, Pareto). Semua angka diverifikasi ulang dengan kode.
+- **2026-11-04**: Bab II (`bab/Bab_II_Metode Peneltian.md`) disederhanakan:
+  - metrik utama: A1, A_auc, T, B1, B3;
+  - pendukung: B4q;
+  - pelengkap: A2 (di samping T), B2 (di samping B1), B1_lastK (uji ketahanan B1);
+  - dihapus: total waktu simulasi, Kendall tau, Spearman partisipasi-kualitas;
+  - Pareto pakai A1 vs B1. Hasilnya beda dengan versi B2 hanya di MNIST a=1.0 (Oort ikut optimal);
+  - lampiran skripsi hanya kode sumber, jadi tabel software, CNN, dan unit test dikembalikan ke Bab II, dan `bab/LAMPIRAN_Bab_II.md` dihapus.
+  - Bab III perlu menyesuaikan: tabel Pareto, serta penghapusan Kendall dan T_total.
+
+## 2026-11-09 — Bab I Pendahuluan ditulis
+- `bab/BAB_I_Pendahuluan.md`: 1.1 Latar Belakang, 1.2 Landasan Teori (FedAvg, Non-IID/label skew, seleksi klien: random/Oort/FairFedCS, keadilan, trade-off & Pareto, Flower, penelitian terkait Tabel 1.1), 1.3 RM (versi final, RM3 konsistensi), 1.4 Tujuan (Tujuan 3 disesuaikan RM3), 1.5 Manfaat, 1.6 Lingkup (isi batasan lama dipertahankan), Daftar Pustaka.
+- Disesuaikan dari proposal: N=50, m=5, T=100, 5 seed, heterogenitas perangkat, metrik A_auc/T/B4, analisis tambahan. Klaim proposal yang tidak terverifikasi dihapus/diperlunak (Zhang 2022 "26%", Cho 2022 "variance 2×", klaim spesifik Kairouz); penulis Fu dkk. 2023 diperbaiki; Diao → 2024. Rincian di catatan penyusunan (Tabel C.1, C.2) di atas bab.
+- Tindak lanjut: isi [ISI] nomor subbab landasan teori di Bab II dengan 1.2.1 (FedAvg) dan 1.2.3 (Oort, FairFedCS).
+
+## 2026-11-11 — Revisi Bab 1 & 2 (file "Reviced") berdasarkan review
+
+- Perbaikan langsung di `bab/Bab 1 - Reviced.md` dan `bab/Bab 2 - Reviced.md` (cadangan sebelum perubahan ada di scratchpad sesi).
+- Bab 2:
+  - placeholder subbab diisi (1.2.1, 1.2.3, Lampiran 1);
+  - Tabel 2.2, Tabel 2.3, Tabel 2.5, dan Persamaan 2.9 yang hilang dari versi revisi dikembalikan dari draf sebelumnya;
+  - gambar dinomori ulang, karena contoh citra dataset menjadi Gambar 2.2 dan alur analisis menjadi Gambar 2.13;
+  - ringkasan teori Oort/FairFedCS/Dirichlet/Pareto diganti rujukan ke Bab 1;
+  - perbaikan lain: η²p, format sitasi uji statistik, 2.1 Tempat & Waktu, dan sampah ekspor di akhir file.
+- Bab 1:
+  - catatan notasi T/α Oort;
+  - $\mathcal{N}$ dan $\varepsilon$;
+  - rumus serta relasi Jain's index dengan CV di 1.2.4;
+  - perbaikan kata "Keduanya" di 1.6.
+- Masih terbuka:
+  - Gambar 2.1 belum sesuai empat tahap;
+  - Gambar 1.1 dan Gambar 2.9–2.12 belum disisipkan;
+  - teks pada gambar alur analisis masih "p²";
+  - [ISI]/[PERLU VERIFIKASI] yang tersisa.
+
+## 2026-11-15 — Perbaikan temuan Stage 2.5 (integritas) pada Bab 1 & 2
+
+- IL-MEDIUM-1: istilah "label rusak/label noise" untuk FairFedCS diganti "data berderau (noisy data)", sesuai §4.1 dan §4.3 paper. Definisi z_i ditulis ulang.
+- IL-MEDIUM-2 dan Mode 6: paragraf penyesuaian Oort di Bab 2 ditulis ulang menjadi enam penyesuaian, masing-masing dengan alasan:
+  - persentil ke-30 dan +5 poin dinyatakan sebagai pilihan sendiri, karena atribusi ke FedScale tidak terverifikasi;
+  - alasan W=5 (3 vs 18 evaluasi pacer);
+  - alasan batas partisipasi dimatikan (rata-rata tepat 10);
+  - cut-off ⌈k/0,95⌉ = k+1;
+  - pengisian slot eksplorasi berbobot kecepatan setelah ronde 13: 149/500 slot, deterministik.
+- Bab 1 §1.6 butir 4 kini menyebut 149/500 slot.
+- MINOR:
+  - daftar pustaka dirapikan (Shi 2023 hlm. 324–329 + DOI; Gini; Fu dikonfirmasi via Crossref; Jøsang tanpa halaman + URL; DOI baru diverifikasi via Crossref);
+  - pernyataan pelatihan di CPU;
+  - alasan rentang z_i [0,5; 1];
+  - rujukan fraksi partisipasi Oort/FairFedCS di 2.3.2 diisi.
+- `bab/referensi.md` diperbarui: seluruh 39 entri berstatus D.
+- Sisa: [ISI] yang hanya bisa diisi penulis (buku metodologi, dasar target akurasi, sumber gambar) dan gambar yang belum disisipkan. Stage 2.5 perlu dijalankan ulang pada bagian yang diubah.
+
+## 2026-11-15 — Kutipan FedScale dihapus
+- Kalimat "Lai dkk. (2022) mengembangkan FedScale ..." di §1.2.3 dan entri pustakanya dihapus dari `bab/Bab 1 - Reviced.md` dan `bab/BAB_I_Pendahuluan.md`.
+- `bab/referensi.md` sekarang berisi 38 entri (prosiding 10), dengan nomor 22–38 digeser.
+- Alasan: penelitian tidak memakai FedScale (platform Flower, model perangkat log-normal sendiri). Klaim heterogenitas dan *time-to-accuracy* sudah didukung oleh Lai dkk. (2021) dan Ye dkk. (2023).
+
+## 2026-11-15 — Persiapan sidang
+- File baru `bab/pertanyaan_sidang.md` berisi 68 pertanyaan sidang beserta jawabannya, dikelompokkan A–K (latar belakang, teori, desain, Oort, FairFedCS, simulasi waktu, metrik, statistik, hasil, keterbatasan, pertanyaan jebakan). Angka hasil diambil dari `docs/ANALISIS_HASIL.md`.
+- Bagian L memuat hasil pemeriksaan Bab 1, Bab 2, dan referensi: penanda [ISI]/[GAMBAR] yang tersisa, serta 7 perbaikan kecil yang disarankan (RM1 tanpa efisiensi waktu; E = 3 dirujuk ke McMahan; FedConcat pracetak vs AAAI; URL pustaka antarbab belum seragam; Kendall τ/T_total belum ada di Bab 2; istilah campuran di RM; daftar pustaka per bab). Naskah bab tidak diubah.
+
+## 2026-11-16 — Gambar tertanam di Bab 2 dihapus
+- `bab/Bab 2 - Reviced.md`: 6 gambar base64 (Gambar 2.2, 2.5–2.8, 2.13) diganti penanda `[GAMBAR x.y: ...]`; caption tetap. 7 persamaan berbentuk gambar (2.2–2.8) diganti blok LaTeX `$$...$$`. Ukuran file 3,6 MB → 41 KB. Cadangan asli di scratchpad sesi.
+
+## 2026-11-16 — Kendall τ dan T_total masuk metode; draf Bab 3
+- `bab/Bab 2 - Reviced.md`:
+  - T_total ditambahkan sebagai metrik pendukung (Tabel 2.2, §2.3.3, §2.4.3 Persamaan 2.5, Tabel 2.6, daftar metrik ANOVA §2.4.4).
+  - Persamaan lama 2.5–2.9 dinomori ulang menjadi 2.6–2.10 beserta rujukannya.
+  - Kendall τ_b ditambahkan sebagai analisis ketiga RM3 (§2.4.4, Persamaan 2.11, Tabel 2.6), dengan pustaka Kendall (1938).
+- `bab/Bab 3 - Draft.md` (baru): Bab III lengkap, 3.1 validasi, 3.2 RM1, 3.3 RM2, 3.4 RM3, 3.5 pembahasan, 3.6 keterbatasan; 13 tabel, 14 penanda gambar (file di `notebooks/figures/results_system_n50/`). Angka diambil dari CSV `extra_*` (dijalankan 2026-10-21).
+- Pareto di Bab 3 dihitung dari rata-rata A1 vs B1 (sesuai metode Bab 2), berbeda dari `docs/ANALISIS_HASIL.md` §4.6d yang memakai A1 vs B2.
+- `bab/referensi.md`: 39 entri; Kendall (1938) berstatus B (belum dicocokkan Crossref).
+
+## 2026-11-16 — Bab 3 disusun ulang secara bertahap
+- `bab/Bab 3 - Draft.md` disusun ulang mengikuti alur data: 3.1 hasil partisi → 3.2 pelaksanaan eksperimen dan data mentah per _run_ → 3.3 statistik deskriptif dan visualisasi → 3.4 analisis statistik (uji asumsi, RM1, RM2, RM3) → 3.5 pembahasan → 3.6 keterbatasan. Sekarang ada 25 tabel dan 17 penanda gambar (Fig 01, 02, dan 05 kini dipakai; Fig 12 tetap tidak dipakai).
+- Isi baru: berkas keluaran per _run_, waktu nyata eksekusi (FairFedCS 5–10× lebih lama), profil perangkat per _seed_, contoh keluaran satu _run_ (CIFAR-10 α=0,5 _seed_ 42), rentang keterpilihan klien, nilai A1/B1/B3/A2(T)/T_total per _seed_, dan tabel ANOVA dua arah lengkap. Tabel per _seed_ dan tabel ANOVA dibangkitkan langsung dari `results_system/*/final_metrics.json` dan `extra_anova_two_way.csv`. Skrip: scratchpad sesi `gen_tables.py`.
+- Temuan baru dari data mentah: T_total Oort lebih kecil daripada Random dan FairFedCS pada _seed_ yang sama di seluruh 30 kombinasi; FairFedCS punya A_auc rata-rata tertinggi di keenam sel.
+- `bab/Bab 2 - Reviced.md`: Tabel 2.3 dan Gambar 2.4 (hasil partisi) dipindah ke Bab 3 (Tabel 3.1, Gambar 3.2). Tabel 2.4–2.6 menjadi 2.3–2.5, Gambar 2.5–2.13 menjadi 2.4–2.12. Cadangan sebelum perubahan ada di scratchpad sesi.
+- `bab/pertanyaan_sidang.md`: rujukan nomor tabel dan gambar disesuaikan.
+
+## 2026-12-01 — Draf Bab 4
+- File baru `bab/Bab 4 - Draft.md` (Kesimpulan dan Saran). 4.1 berisi tiga butir kesimpulan yang menjawab RM1–RM3, ditambah satu paragraf penutup. 4.2.1 berisi 8 saran penelitian lanjutan yang diturunkan dari keterbatasan §3.6. 4.2.2 berisi 3 saran praktis.
+- Semua angka diambil dari Bab 3. Tidak ada sitasi baru.
+
+## 2026-12-01 — Commit perubahan tertunda; README diperbarui
+- README ditulis ulang untuk grid final: N = 50, m = 5, T = 100, 5 _seed_, 90 eksperimen dengan `--system_hetero`. Isinya mencakup perintah lengkap, metrik terbaru (A_auc, T, T_total, B1_lastK, B4), struktur output `results_system/*_n50/`, lokasi hasil analisis, dan peta dokumen.
+- `docs/current-context.md`: daftar dokumen terkait dan status pekerjaan diperbarui (Bab 3–4 selesai; to-do baru: gambar, [ISI], verifikasi Kendall, rapikan berkas Bab lama).
+- `.gitignore`: PDF, DOCX, salinan "(Copy)", ZIP, `.claude/`, `.claude-bug/`, `graphify-out/`, dan `CLAUDE.md` diabaikan.
+- Di-commit: hasil mentah 90 eksperimen (`results_system/*_n50/`), penghapusan hasil/log/figure grid lama, naskah `bab/`, dan dokumen. `docs/tes.md` (catatan percakapan) sengaja tidak di-commit.

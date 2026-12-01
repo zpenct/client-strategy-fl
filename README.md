@@ -11,8 +11,8 @@
 - [Setup (Windows)](#setup-windows)
 - [Menjalankan Eksperimen](#menjalankan-eksperimen)
 - [Format Output](#format-output)
-- [Analisis Hasil (Notebook)](#analisis-hasil-notebook)
-- [Catatan Teknis](#catatan-teknis)
+- [Analisis Hasil](#analisis-hasil)
+- [Dokumen](#dokumen)
 
 ## Gambaran Umum
 
@@ -23,53 +23,59 @@ Repository ini berisi sistem simulasi Federated Learning (FL) untuk membandingka
 | Strategi | Deskripsi | Paper acuan |
 |---|---|---|
 | `random` | Seleksi klien sepenuhnya acak per round | FedAvg baseline (McMahan dkk., 2017) |
-| `performance` | Statistical utility berbasis loss lokal (`U(i)=|Bi|*sqrt(mean(Loss(k)^2))`) + bandit exploration-exploitation (staleness bonus, robustness clipping, cutoff-pool proportional sampling). Pada grid utama (`results/`) komponen system-utility/pacer tidak aktif (tanpa heterogenitas device). Dengan `--system_hetero` (`results_system/`), system utility `(T/t_i)^2`, pacer, dan exploration berbasis kecepatan diaktifkan di atas heterogenitas perangkat tersimulasi (`src/system/device_model.py`). | Oort (Lai dkk., 2021) |
+| `performance` | Statistical utility berbasis loss lokal (`U(i)=|Bi|*sqrt(mean(Loss(k)^2))`) + bandit exploration-exploitation (staleness bonus, robustness clipping, cutoff-pool proportional sampling). Dengan `--system_hetero` (grid final, `results_system/`), system utility `(T/t_i)^2`, pacer, dan exploration berbasis kecepatan diaktifkan di atas heterogenitas perangkat tersimulasi (`src/system/device_model.py`). | Oort (Lai dkk., 2021) |
 | `fairness` | Beta Reputation System (dari exact Shapley Value kontribusi klien tiap round) + virtual fairness queue (Lyapunov optimization), dikombinasikan jadi Client Suitability Index `CSI_i = sigma*r_i + Q_i` untuk pilih top-m klien | FairFedCS (Shi dkk., 2023) |
 
 **Non-IID disimulasikan** menggunakan distribusi Dirichlet dengan parameter α:
 
 | α | Tingkat Skew | Keterangan |
 |---|---|---|
-| 0.1 | Sangat ekstrem | Tiap klien hampir hanya punya 1-2 kelas |
-| 0.5 | Sedang | Label terdistribusi tidak merata |
-| 1.0 | Ringan | Mendekati IID |
+| 0.1 | Berat | Kelas dominan rata-rata ±65% data klien; ±3,6 dari 10 kelas tidak dimiliki |
+| 0.5 | Sedang | Kelas dominan rata-rata ±37% data klien |
+| 1.0 | Ringan | Kelas dominan rata-rata ±29%; hampir semua klien punya seluruh kelas |
 
 
 ## Desain Eksperimen
 
-**Grid: 3 × 3 × 2 × 3 = 54 eksperimen**
+**Grid final: 3 strategi × 3 α × 2 dataset × 5 seed = 90 eksperimen** (dengan heterogenitas perangkat tersimulasi, `--system_hetero`).
 
 | Dimensi | Nilai |
 |---|---|
-| Strategi | random, performance, fairness |
+| Strategi | random, performance (Oort), fairness (FairFedCS) |
 | Alpha (Dirichlet) | 0.1, 0.5, 1.0 |
 | Dataset | MNIST, CIFAR-10 |
-| Seed | 42, 123, 456 |
-| **Total** | **54 eksperimen** |
+| Seed | 42, 123, 456, 789, 1024 |
+| **Total** | **90 eksperimen** |
 
 **Konfigurasi per eksperimen:**
 
 | Parameter | Nilai |
 |---|---|
-| Total klien | 10 |
-| Klien per round | 5 |
-| Communication rounds | 20 |
+| Total klien (N) | 50 |
+| Klien per round (m) | 5 |
+| Communication rounds (T) | 100 |
 | Local epochs | 3 |
 | Learning rate | 0.01 |
 | Target accuracy (MNIST) | 85% |
 | Target accuracy (CIFAR-10) | 70% |
 
-**Metrik evaluasi (7 metrik, 3 grup):**
+> Grid lama (10 klien, 20 round, 3 seed, 54 eksperimen) sudah tidak dipakai. Nilai default CLI dan `configs/experiment_config.yaml` masih mengikuti grid lama, jadi argumen N=50 harus ditulis eksplisit (lihat [Menjalankan Eksperimen](#menjalankan-eksperimen)).
 
-| Kode | Nama | Grup | Interpretasi |
-|---|---|---|---|
-| A1 | Global Accuracy | A — Performance | Akurasi model global di test set (%) |
-| A2 | Rounds to Target | A — Performance | Round pertama mencapai target accuracy |
-| B1 | Accuracy Variance (σ) | B — Fairness | Std dev akurasi antar klien (lebih rendah = lebih fair) |
-| B2 | Gini Coefficient | B — Fairness | Ketidakmerataan akurasi (0=fair, 1=unfair) |
-| B3 | Participation Fairness | B — Fairness | Std dev jumlah seleksi per klien (lebih rendah = lebih fair) |
-| C1 | Pareto Data | C — Trade-off | Data untuk analisis Pareto frontier |
-| C2 | Two-Way ANOVA | C — Trade-off | Signifikansi statistik perbedaan strategi × alpha |
+**Metrik evaluasi:**
+
+| Kode | Nama | Interpretasi |
+|---|---|---|
+| A1 | Global Accuracy | Akurasi model global di test set setelah round terakhir (%) |
+| A_auc | Rata-rata akurasi sepanjang round | Kecepatan sekaligus stabilitas belajar (%) |
+| A2 | Rounds to Target | Round pertama mencapai target accuracy |
+| T | Time to Target | Waktu simulasi kumulatif sampai target tercapai (detik) |
+| T_total | Total Simulated Time | Waktu simulasi seluruh 100 round (detik) |
+| B1 / B1_lastK | Accuracy Std antar klien | Lebih rendah = lebih fair; B1_lastK = rata-rata 5 round terakhir |
+| B2 | Gini Coefficient | Ketidakmerataan akurasi antar klien |
+| B3 | Participation Fairness | Std dev jumlah seleksi per klien (lebih rendah = lebih merata) |
+| B4 | Quality-weighted JFI | Metrik keadilan versi paper FairFedCS (lebih tinggi = lebih adil) |
+
+Analisis statistik: ANOVA dua arah per dataset, Kruskal–Wallis + Mann–Whitney (Holm), Spearman A1–B1, Pareto frontier, ANOVA tiga arah (z-score dan rank), serta Kendall τ antar-dataset.
 
 > **CIFAR-10:** Jika server resmi (`cs.toronto.edu`) tidak bisa diakses, sistem otomatis fallback ke Hugging Face Hub. Tidak perlu intervensi manual.
 
@@ -90,7 +96,7 @@ pip install -r requirements.txt
 export PYTHONPATH="$PWD"
 
 # 5. Generate partisi data (jalankan SEKALI, ±5-10 menit)
-python experiments/prepare_data.py --datasets mnist cifar10
+python experiments/prepare_data.py --num_clients 50 --datasets mnist cifar10 --seeds 42 123 456 789 1024
 
 # 6. Validasi setup
 python experiments/validate.py
@@ -123,7 +129,7 @@ pip install -r requirements.txt
 export PYTHONPATH="$PWD"
 
 # 5. Generate partisi data
-python experiments/prepare_data.py --datasets mnist cifar10
+python experiments/prepare_data.py --num_clients 50 --datasets mnist cifar10 --seeds 42 123 456 789 1024
 
 # 6. Validasi setup
 python experiments/validate.py
@@ -144,7 +150,7 @@ pip install -r requirements.txt
 $env:PYTHONPATH = $PWD
 
 # 5. Generate partisi data
-python experiments\prepare_data.py --datasets mnist cifar10
+python experiments\prepare_data.py --num_clients 50 --datasets mnist cifar10 --seeds 42 123 456 789 1024
 
 # 6. Validasi setup
 python experiments\validate.py
@@ -164,125 +170,73 @@ VS Code akan otomatis load ini saat membuka terminal terintegrasi.
 
 > Pastikan virtual environment aktif dan `PYTHONPATH` sudah di-set sebelum menjalankan command apapun.
 
-### Validasi sebelum batch (sangat direkomendasikan)
+### Validasi sebelum batch
 
 ```bash
-# Validasi penuh termasuk pipeline smoke test (~15 menit)
-python experiments/validate.py
-
-# Validasi cepat tanpa pipeline (~30 detik)
-python experiments/validate.py --skip_pipeline
+python experiments/validate.py --datasets cifar10 mnist \
+    --num_clients 50 --clients_per_round 5 --seeds 42 123 456 789 1024
+python -m pytest tests -q
 ```
+
+Tambahkan `--skip_pipeline` untuk validasi cepat tanpa smoke test pipeline.
+
+### Grid final (90 eksperimen)
+
+```bash
+python experiments/run_batch.py --num_clients 50 --clients_per_round 5 --rounds 100 \
+    --seeds 42 123 456 789 1024 --system_hetero --skip_existing
+```
+
+- Hasil tersimpan di `results_system/<strategi>_<dataset>_a<α>_s<seed>_n50/`.
+- Bisa dicicil, misalnya `--strategies fairness --datasets cifar10`. Jika terputus, jalankan ulang perintah yang sama; `--skip_existing` melewati eksperimen yang sudah selesai. `--dry_run` menampilkan daftar tanpa menjalankan.
+- Tiap klien diberi kecepatan komputasi dan bandwidth tetap (log-normal, diacak per seed, independen dari data). Durasi klien `t_i = |D_i|*E/s_i + 2*M/b_i`; durasi round = klien terpilih paling lambat.
 
 ### Satu eksperimen spesifik
 
 ```bash
-python experiments/run_single.py \
-  --strategy random \
-  --dataset mnist \
-  --alpha 0.1 \
-  --seed 42 \
-  --rounds 20
+python experiments/run_single.py --strategy random --dataset mnist --alpha 0.1 --seed 42 \
+    --num_clients 50 --clients_per_round 5 --rounds 100 --system_hetero
 ```
 
-### Batch per dataset
-
-```bash
-# Hanya MNIST (27 eksperimen)
-python experiments/run_batch.py --datasets mnist --skip_existing
-
-# Hanya CIFAR-10 (27 eksperimen)
-python experiments/run_batch.py --datasets cifar10 --skip_existing
-```
-
-### Eksperimen heterogenitas perangkat (opsi C)
-
-```bash
-python experiments/run_batch.py --system_hetero --skip_existing        # semua 54, ke results_system/
-python experiments/run_batch.py --system_hetero --datasets cifar10 --skip_existing
-python experiments/analyze_results.py --results_dir results_system
-```
-
-Tiap klien diberi kecepatan komputasi & bandwidth tetap (log-normal, diacak per seed, independen dari data). Durasi klien `t_i = |B_i|*E/speed_i + 2*model_MB/bandwidth_i`, durasi round = klien terpilih paling lambat. Hasil tambahan per eksperimen: `device_profiles.json`, `sim_total_time_seconds`, `A2_time_to_target_seconds`.
-
-> **Catatan runtime — strategi `fairness` (FairFedCS) jauh lebih lambat.** Strategi ini menghitung exact Shapley Value tiap round (32 evaluasi subset koalisi untuk m=5 klien), menambah ±45-55 menit per eksperimen di atas baseline `random`/`performance`. Dari smoke test 1-round: random≈67s, performance≈93s, fairness≈228s (1 round saja). Untuk 20 round penuh, eksperimen `fairness` bisa memakan >1 jam masing-masing — pertimbangkan menjalankan batch semalaman atau per-strategi terpisah (`--strategies fairness`) agar progres tetap terpantau.
-
-### Batch semua 54 eksperimen
-
-```bash
-python experiments/run_batch.py --skip_existing
-```
-
-### Resume jika terputus
-
-```bash
-# Jalankan command yang sama — eksperimen yang sudah ada di-skip otomatis
-python experiments/run_batch.py --skip_existing
-
-# Atau mulai dari nomor tertentu
-python experiments/run_batch.py --skip_existing --start_from 15
-```
-
-### Dry run
-
-```bash
-python experiments/run_batch.py --dry_run
-```
+> **Catatan runtime.** Rata-rata waktu nyata per eksperimen di CPU (MNIST / CIFAR-10): Random 10,2 / 24,7 menit, Oort 14,5 / 19,2 menit, FairFedCS 104,6 / 125,8 menit. FairFedCS paling lama karena menghitung exact Shapley Value (32 subset koalisi untuk m = 5) setiap round. Total grid ±75 jam.
 
 ---
 
 ## Format Output
 
 ```
-results/random_mnist_a0.1_s42/
+results_system/random_mnist_a0.1_s42_n50/
 ├── config.json              # Parameter eksperimen
-├── metrics_per_round.json   # Metrik tiap round
-├── final_metrics.json       # 7 metrik akhir (A1–B3)
-└── participation_log.json   # Riwayat pemilihan klien
-```
-
-**Contoh `final_metrics.json`:**
-
-```json
-{
-  "A1_global_accuracy": 98.45,
-  "A2_rounds_to_target": 4,
-  "B1_accuracy_variance": 0.012597,
-  "B2_gini_coefficient": 0.007324,
-  "B3_participation_fairness": 2.898275,
-  "target_reached": true,
-  "accuracy_history": [74.1, 81.25, 79.84, 95.23],
-  "per_client_final": [0.981, 0.976, 0.983],
-  "strategy": "random",
-  "dataset": "mnist",
-  "alpha": 0.1,
-  "seed": 42,
-  "total_time_seconds": 1054.3
-}
+├── device_profiles.json     # Kecepatan, bandwidth, jumlah data, dan durasi tiap klien
+├── metrics_per_round.json   # Akurasi global serta akurasi & loss per klien tiap round
+├── participation_log.json   # Jumlah seleksi kumulatif tiap klien
+└── final_metrics.json       # A1, A2, T, T_total, B1–B3, riwayat akurasi, durasi round
 ```
 
 ---
 
-## Analisis Lintas-Eksperimen (C1 Pareto + C2 ANOVA)
-
-Setelah batch selesai (atau sebagian selesai), jalankan:
+## Analisis Hasil
 
 ```bash
-python experiments/analyze_results.py
+python experiments/analyze_results.py    # default: --results_dir results_system --num_clients 50
+python experiments/analysis_extra.py     # uji statistik tambahan (CSV berawalan extra_)
+cd notebooks && ../venv/bin/python3 -m nbconvert --to notebook --execute --inplace analysis.ipynb \
+    --ExecutePreprocessor.timeout=1200
 ```
 
-Script ini membaca semua `results/*/final_metrics.json`, lalu menghasilkan di `results/analysis/`:
+| Lokasi | Isi |
+|---|---|
+| `results_system/analysis_n50/` | Ringkasan mean±std, data Pareto, ringkasan threshold fairness |
+| `notebooks/figures/results_system_n50/` | Figure 01–16 dan semua CSV uji statistik (`extra_*.csv`, `anova_*.csv`, `summary_*.csv`) |
+
+---
+
+## Dokumen
 
 | File | Isi |
 |---|---|
-| `summary_table.csv` | Mean±std tiap metrik per (dataset, strategi, alpha), diagregasi lintas 3 seed |
-| `pareto_data.csv` | Titik Pareto-optimal (C1) per dataset berdasarkan trade-off akurasi vs Gini |
-| `anova_results.json` | Two-way ANOVA (C2): signifikansi strategi × alpha × interaksi, per dataset per metrik |
-| `fairness_threshold_summary.csv` | Ringkasan strategi mana yang Pareto-optimal di tiap α — jawaban langsung untuk Rumusan Masalah 3 |
-
-## Analisis Hasil (Notebook)
-
-```bash
-pip install jupyter 
-jupyter notebook notebooks/analysis.ipynb
-```
+| `bab/` | Naskah skripsi (Markdown): Bab 1–4, `referensi.md`, `pertanyaan_sidang.md`, dan gambar bab |
+| `docs/current-context.md` | Konteks proyek lengkap: desain, rumus, cara menjalankan, hasil, status |
+| `docs/ANALISIS_HASIL.md` | Analisis statistik lengkap; sumber angka hasil |
+| `docs/perhitungan.md` | Penelusuran perhitungan dari hasil mentah sampai angka yang dilaporkan |
+| `current.md` | Log perubahan proyek |
