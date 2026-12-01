@@ -46,13 +46,39 @@ from src.models.mnist_cnn import SimpleCNN
 from src.models.cifar_cnn import CIFARCNN
 from src.client.fl_client import make_client_fn
 from src.strategies.random_strategy import RandomStrategy
-from src.strategies.performance_strategy import PerformanceBasedStrategy, generate_client_latencies
+from src.strategies.performance_strategy import PerformanceBasedStrategy
 from src.strategies.fairness_strategy import FairnessAwareStrategy
+from src.data.partitioner import load_partition_info
 from src.metrics.evaluator import compute_all_metrics, compute_global_accuracy
+from src.system.device_model import DeviceModel
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RESULTS_DIR = PROJECT_ROOT / "results"
+# Runs with simulated device heterogeneity go to a separate tree so they
+# never mix with (or get skipped because of) the homogeneous results/ grid.
+RESULTS_SYSTEM_DIR = PROJECT_ROOT / "results_system"
+
+# Client count of the original grid; experiment ids / partition folders
+# for this N keep their original names (no "_n10" suffix).
+DEFAULT_NUM_CLIENTS = 10
+
+
+def make_experiment_id(strategy: str, dataset: str, alpha: float, seed: int,
+                       num_clients: int = DEFAULT_NUM_CLIENTS) -> str:
+    """
+    Result-folder name for one run. Runs with N != 10 get an "_n<N>"
+    suffix so scaled-up grids never collide with the original results.
+    """
+    exp_id = f"{strategy}_{dataset}_a{alpha}_s{seed}"
+    if num_clients != DEFAULT_NUM_CLIENTS:
+        exp_id += f"_n{num_clients}"
+    return exp_id
+
+
+# Oort pacer window W for our 20-round runs. The paper's W=20 assumes
+# hundreds of rounds; the pacer needs 2W rounds before it can fire.
+OORT_PACER_WINDOW = 5
 
 
 # ─── Helpers ────────────────────────────────────────────────────────────────
@@ -81,6 +107,9 @@ def build_strategy(
     clients_per_round: int,
     seed: int,
     logger,
+    client_num_samples: Dict[str, int] = None,
+    eval_fn_for_fairness=None,
+    device_model: Optional[DeviceModel] = None,
 ) -> FedAvg:
     """
     Instantiate and return the requested Flower strategy.
@@ -91,6 +120,15 @@ def build_strategy(
         clients_per_round: Number to select per round.
         seed: Seed for strategy internals.
         logger: Logger instance.
+        client_num_samples: Dict mapping client_id → num_samples (for Oort
+            statistical utility U(i) = |Bi| * loss_rms).
+        eval_fn_for_fairness: Callable(ndarrays) -> accuracy, required for
+            "fairness" (FairFedCS's Shapley Value contribution assessment).
+            Must evaluate on a scratch model separate from the main global
+            model (see make_shapley_eval_fn()).
+        device_model: Optional simulated device heterogeneity. Only Oort
+            uses it (system utility + pacer + speed-based exploration);
+            random and FairFedCS selection are speed-agnostic by design.
 
     Returns:
         Configured FedAvg subclass.
@@ -108,22 +146,27 @@ def build_strategy(
         strategy = RandomStrategy(logger=logger, **common_kwargs)
 
     elif strategy_name == "performance":
-        latencies = generate_client_latencies(
-            num_clients=num_clients,
-            seed=seed,
-            distribution="exponential",
-            scale=100.0,
-        )
         strategy = PerformanceBasedStrategy(
-            client_latencies=latencies,
+            client_num_samples=client_num_samples or {},
             clients_per_round=clients_per_round,
+            seed=seed,
             logger=logger,
+            device_model=device_model,
+            pacer_window=OORT_PACER_WINDOW,
             **common_kwargs,
         )
 
     elif strategy_name == "fairness":
+        if eval_fn_for_fairness is None:
+            raise ValueError(
+                "eval_fn_for_fairness is required to build the 'fairness' "
+                "(FairFedCS) strategy — see make_shapley_eval_fn()."
+            )
         strategy = FairnessAwareStrategy(
+            num_clients=num_clients,
             clients_per_round=clients_per_round,
+            sigma=0.6,
+            eval_fn=eval_fn_for_fairness,
             seed=seed,
             logger=logger,
             **common_kwargs,
@@ -136,9 +179,50 @@ def build_strategy(
     return strategy
 
 
+def make_shapley_eval_fn(dataset_name: str, test_loader, device):
+    """
+    Build an eval_fn(ndarrays) -> accuracy closure for FairFedCS's Shapley
+    Value computation, backed by a dedicated scratch model instance.
+
+    A separate model instance is essential: FairFedCS evaluates many
+    candidate parameter subsets per round (2^m for a coalition of size m),
+    and these evaluations must never overwrite the actual round-committed
+    global model used for the experiment's real accuracy tracking.
+
+    Args:
+        dataset_name: "mnist" or "cifar10".
+        test_loader: Centralized test DataLoader.
+        device: Torch device.
+
+    Returns:
+        Callable[[NDArrays], float] returning accuracy on a 0-100 scale.
+    """
+    scratch_model = build_model(dataset_name).to(device)
+
+    def eval_fn(ndarrays):
+        scratch_model.set_parameters(ndarrays)
+        return compute_global_accuracy(scratch_model, test_loader, device)
+
+    return eval_fn
+
+
 # ─── Aggregation callbacks ───────────────────────────────────────────────────
 
 def make_callbacks(model, test_loader, device, strategy, logger, experiment_id):
+    """
+    Build the aggregation/evaluation callbacks Flower calls each round.
+
+    Note: Flower's generic `fit_metrics_aggregation_fn` and
+    `evaluate_metrics_aggregation_fn` callbacks only receive
+    (num_examples, metrics) tuples — they carry NO client identity. Any
+    per-client bookkeeping that needs real client identity (e.g. Oort's
+    loss_rms statistical utility, FairFedCS's Shapley reputation update)
+    is therefore handled inside the strategy's own aggregate_fit()
+    override (see performance_strategy.py / fairness_strategy.py), which
+    receives the full (ClientProxy, FitRes) pairs. These callbacks only
+    compute order-independent aggregate statistics (means, std, Gini),
+    which don't require client identity.
+    """
     round_data: Dict[int, Dict] = {}
     participation_log: List[Dict] = []
     _current_round = [0]
@@ -169,7 +253,9 @@ def make_callbacks(model, test_loader, device, strategy, logger, experiment_id):
             "round": server_round,
             "global_accuracy": acc,
             "per_client_accuracies": [],
+            "per_client_eval": [],
         }
+
         if logger:
             logger.info(
                 f"Global Accuracy: {acc:.4f}%",
@@ -181,8 +267,16 @@ def make_callbacks(model, test_loader, device, strategy, logger, experiment_id):
     def evaluate_metrics_aggregation_fn(metrics_list):
         r = _current_round[0]
         client_accs = [float(m.get("accuracy", 0.0)) for _, m in metrics_list]
+        # No client identity available here (see docstring above) — kept as
+        # an order-parallel list, not a (mis)labeled id -> value mapping.
+        per_client_eval = [
+            {"accuracy": float(m.get("accuracy", 0.0)), "loss": float(m.get("loss", 0.0))}
+            for _, m in metrics_list
+        ]
+
         if r in round_data:
             round_data[r]["per_client_accuracies"] = client_accs
+            round_data[r]["per_client_eval"] = per_client_eval
         n_total = sum(n for n, _ in metrics_list)
         avg_acc = (sum(m.get("accuracy", 0.0) * n for n, m in metrics_list) / n_total
                    if n_total else 0.0)
@@ -210,6 +304,7 @@ def run_experiment(
     output_dir: Path = None,
     trace: bool = False,
     logger=None,
+    system_hetero: bool = False,
 ) -> Dict:
     """
     Run a single FL experiment end-to-end.
@@ -227,14 +322,18 @@ def run_experiment(
         output_dir: Where to save results.
         trace: Enable tensor/shape tracing.
         logger: Logger instance.
+        system_hetero: Simulate device heterogeneity (per-client compute
+            speed / bandwidth). Enables Oort's system utility and records
+            simulated wall-clock time for every strategy. Output dir
+            defaults to results_system/.
 
     Returns:
         Dict of final metrics.
     """
     # ── Setup ─────────────────────────────────────────────────────────────
-    experiment_id = f"{strategy_name}_{dataset_name}_a{alpha}_s{seed}"
+    experiment_id = make_experiment_id(strategy_name, dataset_name, alpha, seed, num_clients)
     if output_dir is None:
-        output_dir = RESULTS_DIR
+        output_dir = RESULTS_SYSTEM_DIR if system_hetero else RESULTS_DIR
     exp_dir = Path(output_dir) / experiment_id
     exp_dir.mkdir(parents=True, exist_ok=True)
 
@@ -256,6 +355,7 @@ def run_experiment(
         "learning_rate": learning_rate,
         "device": str(device),
         "trace_mode": trace,
+        "system_hetero": system_hetero,
     }
 
     if logger:
@@ -283,8 +383,46 @@ def run_experiment(
     global_model = build_model(dataset_name).to(device)
     tracer.trace_model_params(global_model, logger)
 
+    # ── Load client metadata (for Oort utility computation) ────────────────
+    client_num_samples: Dict[str, int] = {}
+    try:
+        partition_info = load_partition_info(dataset_name, alpha, seed, num_clients)
+        for info in partition_info:
+            client_num_samples[str(info["client_id"])] = info["total_samples"]
+    except FileNotFoundError:
+        if logger:
+            logger.warning("partition_info.json not found, using uniform sample counts")
+        # Fallback: uniform distribution
+        total_samples = 60000 if dataset_name == "mnist" else 50000
+        per_client = total_samples // num_clients
+        for i in range(num_clients):
+            client_num_samples[str(i)] = per_client
+
+    # ── Simulated device heterogeneity ─────────────────────────────────────
+    device_model = None
+    if system_hetero:
+        model_size_mb = sum(p.numel() * p.element_size()
+                            for p in global_model.parameters()) / 1e6
+        device_model = DeviceModel(
+            client_num_samples=client_num_samples,
+            local_epochs=local_epochs,
+            model_size_mb=model_size_mb,
+            seed=seed,
+        )
+        with open(exp_dir / "device_profiles.json", "w") as f:
+            json.dump(device_model.to_dict(), f, indent=2)
+
     # ── Strategy ──────────────────────────────────────────────────────────
-    strategy = build_strategy(strategy_name, num_clients, clients_per_round, seed, logger)
+    eval_fn_for_fairness = None
+    if strategy_name == "fairness":
+        eval_fn_for_fairness = make_shapley_eval_fn(dataset_name, test_loader, device)
+
+    strategy = build_strategy(
+        strategy_name, num_clients, clients_per_round, seed, logger,
+        client_num_samples=client_num_samples,
+        eval_fn_for_fairness=eval_fn_for_fairness,
+        device_model=device_model,
+    )
     if hasattr(strategy, "set_experiment_id"):
         strategy.set_experiment_id(experiment_id)
 
@@ -305,6 +443,7 @@ def run_experiment(
         local_epochs=local_epochs,
         learning_rate=learning_rate,
         logger=logger,
+        num_clients=num_clients,
     )
 
     # ── Run simulation ────────────────────────────────────────────────────
@@ -351,7 +490,15 @@ def run_experiment(
         "total_time_seconds": round(t_total, 2),
         "global_accuracy": final_metrics["A1_global_accuracy"],
         "gini_coefficient": final_metrics["B2_gini_coefficient"],
+        "system_hetero": system_hetero,
+        "num_clients": num_clients,
+        "clients_per_round": clients_per_round,
+        "num_rounds": num_rounds,
     })
+    if device_model is not None:
+        final_metrics.update(compute_simulated_time_metrics(
+            participation_log, device_model,
+            final_metrics["accuracy_history"], final_metrics["target_accuracy"]))
 
     # ── Save results ──────────────────────────────────────────────────────
     with open(exp_dir / "final_metrics.json", "w") as f:
@@ -372,6 +519,46 @@ def run_experiment(
     return final_metrics
 
 
+def compute_simulated_time_metrics(
+    participation_log: List[Dict],
+    device_model: DeviceModel,
+    accuracy_history: List[float],
+    target_accuracy: float,
+) -> Dict:
+    """
+    Simulated wall-clock metrics under device heterogeneity.
+
+    The clients selected in round r are recovered from the cumulative
+    participation counts (round r minus round r-1). A synchronous round
+    lasts as long as its slowest selected client.
+
+    Returns:
+        Dict with per-round and cumulative simulated seconds, total
+        simulated time, and A2_time_to_target_seconds (simulated seconds
+        until global accuracy first reaches the target; None if never).
+    """
+    round_durations: List[float] = []
+    prev: Dict[str, int] = {}
+    for counts in participation_log:
+        selected = [cid for cid, c in counts.items() if c > prev.get(cid, 0)]
+        round_durations.append(device_model.round_duration(selected))
+        prev = counts
+
+    cumulative = [float(t) for t in np.cumsum(round_durations)]
+    time_to_target = None
+    for r, acc in enumerate(accuracy_history):
+        if acc >= target_accuracy and r < len(cumulative):
+            time_to_target = cumulative[r]
+            break
+
+    return {
+        "sim_round_durations": [float(d) for d in round_durations],
+        "sim_cumulative_time": cumulative,
+        "sim_total_time_seconds": cumulative[-1] if cumulative else 0.0,
+        "A2_time_to_target_seconds": time_to_target,
+    }
+
+
 def _print_summary(experiment_id: str, metrics: Dict, elapsed: float):
     """Print a clean summary table at the end of an experiment."""
     m, s = divmod(int(elapsed), 60)
@@ -386,6 +573,9 @@ def _print_summary(experiment_id: str, metrics: Dict, elapsed: float):
         f"  B2  Gini Coefficient    : {metrics.get('B2_gini_coefficient', 0):.6f}",
         f"  B3  Participation Fair. : {metrics.get('B3_participation_fairness', 0):.6f}",
         f"  Target reached          : {metrics.get('target_reached', False)}",
+        *([f"  Sim. time-to-target     : {metrics.get('A2_time_to_target_seconds')}",
+           f"  Sim. total time         : {metrics['sim_total_time_seconds']:.1f}s"]
+          if "sim_total_time_seconds" in metrics else []),
         f"  Total time              : {m}m {s}s",
         "=" * 62,
         "",
@@ -450,6 +640,9 @@ def main():
                         help="Results output directory (default: results/)")
     parser.add_argument("--trace", action="store_true",
                         help="Enable tensor/shape tracer (verbose)")
+    parser.add_argument("--system_hetero", action="store_true",
+                        help="Simulate device heterogeneity (Oort system utility "
+                             "+ simulated wall-clock). Results go to results_system/")
     parser.add_argument("--smoke_test", action="store_true",
                         help="Run 1-round smoke test instead of full experiment")
 
@@ -464,7 +657,8 @@ def main():
         print(f"WARNING: alpha={args.alpha} is non-standard. "
               f"Standard values are 0.1, 0.5, 1.0.")
 
-    experiment_id = f"{args.strategy}_{args.dataset}_a{args.alpha}_s{args.seed}"
+    experiment_id = make_experiment_id(args.strategy, args.dataset, args.alpha,
+                                       args.seed, args.num_clients)
     logger = get_logger(experiment_id)
 
     try:
@@ -481,6 +675,7 @@ def main():
             output_dir=Path(args.output_dir) if args.output_dir else None,
             trace=args.trace,
             logger=logger,
+            system_hetero=args.system_hetero,
         )
         sys.exit(0)
 
