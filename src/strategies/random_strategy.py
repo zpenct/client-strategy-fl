@@ -89,7 +89,6 @@ class RandomStrategy(FedAvg):
             key=lambda x: int(x) if x.isdigit() else x,
         )
 
-         # ← TAMBAH 3 BARIS INI
         self.current_round = server_round
         for idx in selected_indices:
             self.participation_count[idx] += 1
